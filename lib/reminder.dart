@@ -1,0 +1,82 @@
+enum Repeat { none, daily, weekly, monthly }
+
+const repeatLabels = {
+  Repeat.none: '不重复',
+  Repeat.daily: '每天',
+  Repeat.weekly: '每周',
+  Repeat.monthly: '每月',
+};
+
+class Reminder {
+  Reminder({
+    required this.id,
+    required this.title,
+    required this.at,
+    this.repeat = Repeat.none,
+    this.done = false,
+    this.skipUntil,
+  });
+
+  final int id;
+  String title;
+
+  /// For one-off reminders this is the due time. For repeating reminders it
+  /// is the anchor that defines time of day / weekday / day of month.
+  DateTime at;
+  Repeat repeat;
+  bool done;
+
+  /// Repeating only: occurrences before this are skipped.
+  DateTime? skipUntil;
+
+  /// The next time this reminder fires at or after [from].
+  DateTime nextAfter(DateTime from) {
+    if (repeat == Repeat.none) return at;
+    final s = skipUntil;
+    if (s != null && s.isAfter(from)) from = s;
+    var t = at;
+    var i = 0;
+    while (t.isBefore(from)) {
+      i++;
+      t = occurrence(i);
+    }
+    return t;
+  }
+
+  /// The i-th occurrence counted from the anchor (0 = anchor itself).
+  DateTime occurrence(int i) {
+    switch (repeat) {
+      case Repeat.none:
+        return at;
+      case Repeat.daily:
+        return DateTime(at.year, at.month, at.day + i, at.hour, at.minute);
+      case Repeat.weekly:
+        return DateTime(at.year, at.month, at.day + 7 * i, at.hour, at.minute);
+      case Repeat.monthly:
+        final m = DateTime(at.year, at.month + i);
+        final lastDay = DateTime(m.year, m.month + 1, 0).day;
+        final d = at.day > lastDay ? lastDay : at.day;
+        return DateTime(m.year, m.month, d, at.hour, at.minute);
+    }
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'at': at.toIso8601String(),
+        'repeat': repeat.name,
+        'done': done,
+        if (skipUntil != null) 'skipUntil': skipUntil!.toIso8601String(),
+      };
+
+  factory Reminder.fromJson(Map<String, dynamic> j) => Reminder(
+        id: j['id'] as int,
+        title: j['title'] as String,
+        at: DateTime.parse(j['at'] as String),
+        repeat: Repeat.values.byName(j['repeat'] as String),
+        done: j['done'] as bool? ?? false,
+        skipUntil: j['skipUntil'] == null
+            ? null
+            : DateTime.parse(j['skipUntil'] as String),
+      );
+}
