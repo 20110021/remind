@@ -117,7 +117,7 @@ class _EditSheetState extends State<_EditSheet> {
           Row(
             children: [
               _Pill(
-                label: '${formatDate(_at)}  ${weekdayOf(_at)}',
+                label: _dateLabel(_at),
                 onTap: _pickDate,
                 filled: true,
               ),
@@ -154,6 +154,13 @@ class _EditSheetState extends State<_EditSheet> {
       ),
     );
   }
+}
+
+/// Adds the weekday only when the date label does not already imply it.
+String _dateLabel(DateTime t) {
+  final d = formatDate(t);
+  if (d.endsWith('日')) return '$d  ${weekdayOf(t)}';
+  return d;
 }
 
 class _Pill extends StatelessWidget {
