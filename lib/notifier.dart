@@ -35,6 +35,10 @@ class Notifier {
   static final _plugin = FlutterLocalNotificationsPlugin();
   static bool _ready = false;
 
+  /// Whether the platform plugin finished initializing (false on Windows when
+  /// registering the app for toasts failed).
+  static bool initialized = false;
+
   /// Bumped when a notification action changed stored data while the UI runs.
   static final changes = ValueNotifier<int>(0);
 
@@ -56,16 +60,20 @@ class Notifier {
         guid: 'b8a4f0e2-6d1c-4c4b-9a7e-3f2d1c0b5a91',
       ),
     );
-    await _plugin.initialize(
+    initialized = await _plugin.initialize(
       settings: settings,
       onDidReceiveNotificationResponse: (r) async {
         await handle(r);
         changes.value++;
       },
       onDidReceiveBackgroundNotificationResponse: onBackgroundResponse,
-    );
+    ) ??
+        false;
     _ready = true;
     if (background) return;
+
+    // v0.1.0 used a default-importance channel that some systems keep silent.
+    await _android?.deleteNotificationChannel(channelId: 'reminders');
 
     final launch = await _plugin.getNotificationAppLaunchDetails();
     final r = launch?.notificationResponse;
@@ -74,9 +82,12 @@ class Notifier {
     }
   }
 
+  static AndroidFlutterLocalNotificationsPlugin? get _android =>
+      _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+
   static Future<void> requestPermissions() async {
-    final android = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
+    final android = _android;
     if (android == null) return;
     await android.requestNotificationsPermission();
     final exact = await android.canScheduleExactNotifications() ?? true;
@@ -96,17 +107,20 @@ class Notifier {
 
   static NotificationDetails get _details => NotificationDetails(
         android: const AndroidNotificationDetails(
-          'reminders',
+          'alerts',
           '提醒',
-          importance: Importance.high,
-          priority: Priority.high,
+          importance: Importance.max,
+          priority: Priority.max,
           category: AndroidNotificationCategory.reminder,
+          visibility: NotificationVisibility.public,
+          ticker: '提醒',
           actions: [
             AndroidNotificationAction(_actionDone, '完成'),
             AndroidNotificationAction(_actionSnooze, '10 分钟后'),
           ],
         ),
         windows: WindowsNotificationDetails(
+          duration: WindowsNotificationDuration.long,
           actions: const [
             WindowsAction(content: '完成', arguments: _actionDone),
             WindowsAction(content: '10 分钟后', arguments: _actionSnooze),
@@ -116,15 +130,12 @@ class Notifier {
 
   static tz.TZDateTime _tz(DateTime t) => tz.TZDateTime.from(t, tz.local);
 
-  static AndroidScheduleMode? _mode;
-
+  /// Alarm-clock alarms are exempt from Doze and from most vendor battery
+  /// savers, which otherwise drop ordinary exact alarms of background apps.
   static Future<AndroidScheduleMode> _androidMode() async {
-    if (_mode != null) return _mode!;
-    final android = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
-    final exact = await android?.canScheduleExactNotifications() ?? true;
-    return _mode = exact
-        ? AndroidScheduleMode.exactAllowWhileIdle
+    final exact = await _android?.canScheduleExactNotifications() ?? true;
+    return exact
+        ? AndroidScheduleMode.alarmClock
         : AndroidScheduleMode.inexactAllowWhileIdle;
   }
 
@@ -184,6 +195,10 @@ class Notifier {
     await _cancelOccurrences(id);
     await cancelSnooze(id);
   }
+
+  /// Ids of notifications the system currently holds for the future.
+  static Future<List<int>> pendingIds() async =>
+      (await _plugin.pendingNotificationRequests()).map((e) => e.id).toList();
 
   static Future<void> _cancelOccurrences(int id) async {
     final base = _base(id);

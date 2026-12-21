@@ -7,6 +7,14 @@ const repeatLabels = {
   Repeat.monthly: '每月',
 };
 
+/// The first [hour]:[minute] strictly after [now]: today if still ahead,
+/// otherwise tomorrow.
+DateTime nextAt(DateTime now, int hour, int minute) {
+  final today = DateTime(now.year, now.month, now.day, hour, minute);
+  if (today.isAfter(now)) return today;
+  return DateTime(now.year, now.month, now.day + 1, hour, minute);
+}
+
 class Reminder {
   Reminder({
     required this.id,

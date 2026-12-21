@@ -4,11 +4,20 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+    paths-ignore: ['**.md', 'LICENSE']
   pull_request:
+    paths-ignore: ['**.md', 'LICENSE']
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
+
+env:
+  RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
 
 jobs:
   test:
@@ -24,7 +33,6 @@ jobs:
       - run: flutter test
 
   android:
-    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,19 +40,26 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
-      - run: flutter build apk --release
+      # Everyday builds only check that the app compiles for phones;
+      # releases ship every ABI.
+      - if: env.RELEASE != 'true'
+        run: flutter build apk --release --target-platform android-arm64
+      - if: env.RELEASE == 'true'
+        run: flutter build apk --release
       - run: mv build/app/outputs/flutter-apk/app-release.apk remind-android.apk
       - uses: actions/upload-artifact@v4
         with:
           name: remind-android
           path: remind-android.apk
 
+  # Windows builds are the slowest, so they run for releases and on demand.
   windows:
-    needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -52,6 +67,7 @@ jobs:
         with:
           channel: stable
           cache: true
+      - run: flutter test integration_test -d windows
       - run: flutter build windows --release
       - run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath remind-windows.zip
       - uses: actions/upload-artifact@v4
@@ -61,7 +77,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [android, windows]
+    needs: [test, android, windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

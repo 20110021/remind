@@ -34,6 +34,7 @@ class _EditSheetState extends State<_EditSheet> {
   late final TextEditingController _title;
   late DateTime _at;
   late Repeat _repeat;
+  bool _dateTouched = false;
 
   @override
   void initState() {
@@ -73,7 +74,10 @@ class _EditSheetState extends State<_EditSheet> {
       lastDate: DateTime(now.year + 10),
     );
     if (d == null) return;
-    setState(() => _at = DateTime(d.year, d.month, d.day, _at.hour, _at.minute));
+    setState(() {
+      _dateTouched = true;
+      _at = DateTime(d.year, d.month, d.day, _at.hour, _at.minute);
+    });
   }
 
   Future<void> _pickTime() async {
@@ -86,7 +90,11 @@ class _EditSheetState extends State<_EditSheet> {
       ),
     );
     if (t == null) return;
-    setState(() => _at = DateTime(_at.year, _at.month, _at.day, t.hour, t.minute));
+    setState(() {
+      _at = widget.initial == null && !_dateTouched
+          ? nextAt(DateTime.now(), t.hour, t.minute)
+          : DateTime(_at.year, _at.month, _at.day, t.hour, t.minute);
+    });
   }
 
   @override

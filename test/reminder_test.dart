@@ -74,4 +74,12 @@ void main() {
     expect(formatDate(DateTime(2026, 12, 30), now: now), '12月30日');
     expect(formatDate(DateTime(2027, 1, 3), now: now), '2027年1月3日');
   });
+
+  test('picking a time for a new reminder lands on the nearest future day', () {
+    final late = DateTime(2026, 12, 21, 23, 30);
+    expect(nextAt(late, 23, 45), DateTime(2026, 12, 21, 23, 45));
+    expect(nextAt(late, 8, 0), DateTime(2026, 12, 22, 8, 0));
+    expect(nextAt(late, 23, 30), DateTime(2026, 12, 22, 23, 30));
+    expect(nextAt(DateTime(2026, 12, 31, 22), 9, 0), DateTime(2027, 1, 1, 9));
+  });
 }
