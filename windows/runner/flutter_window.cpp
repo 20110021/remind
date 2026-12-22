@@ -1,8 +1,17 @@
 #include "flutter_window.h"
 
+#include <flutter/standard_method_codec.h>
+#include <winrt/base.h>
+
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "toast_identity.h"
+
+namespace {
+// Must match appUserModelId in lib/notifier.dart.
+constexpr wchar_t kAppId[] = L"Remind.Remind";
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -25,6 +34,25 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+
+  system_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "remind/system",
+          &flutter::StandardMethodCodec::GetInstance());
+  system_channel_->SetMethodCallHandler([](const auto& call, auto result) {
+    try {
+      if (call.method_name() == "showIntroToast") {
+        result->Success(flutter::EncodableValue(ShowIntroToastIfNeeded(kAppId)));
+      } else if (call.method_name() == "clearIntroToast") {
+        ClearIntroToast(kAppId);
+        result->Success();
+      } else {
+        result->NotImplemented();
+      }
+    } catch (const winrt::hresult_error& e) {
+      result->Error("toast", winrt::to_string(e.message()));
+    }
+  });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -40,6 +68,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  system_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

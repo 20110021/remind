@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
@@ -33,6 +35,7 @@ void onBackgroundResponse(NotificationResponse response) async {
 
 class Notifier {
   static final _plugin = FlutterLocalNotificationsPlugin();
+  static const _system = MethodChannel('remind/system');
   static bool _ready = false;
 
   /// Whether the platform plugin finished initializing (false on Windows when
@@ -72,6 +75,8 @@ class Notifier {
     _ready = true;
     if (background) return;
 
+    if (Platform.isWindows && initialized) await _introduceToWindows();
+
     // v0.1.0 used a default-importance channel that some systems keep silent.
     await _android?.deleteNotificationChannel(channelId: 'reminders');
 
@@ -92,6 +97,23 @@ class Notifier {
     await android.requestNotificationsPermission();
     final exact = await android.canScheduleExactNotifications() ?? true;
     if (!exact) await android.requestExactAlarmsPermission();
+    // Asked once; some phones drop the alarms of battery-optimized apps.
+    await _system.invokeMethod<void>('requestBatteryExemption');
+  }
+
+  /// Windows drops scheduled toasts until the app has shown one, so show one
+  /// without a popup the first time and remove it again.
+  static Future<void> _introduceToWindows() async {
+    try {
+      final shown = await _system.invokeMethod<bool>('showIntroToast');
+      if (shown != true) return;
+      // Showing is asynchronous, so it can't be removed right away.
+      unawaited(Future<void>.delayed(const Duration(seconds: 2), () {
+        return _system.invokeMethod<void>('clearIntroToast');
+      }).catchError((Object e) => debugPrint('clearIntroToast: $e')));
+    } on PlatformException catch (e) {
+      debugPrint('showIntroToast: $e');
+    }
   }
 
   static Future<void> handle(NotificationResponse r) async {
@@ -199,6 +221,13 @@ class Notifier {
   /// Ids of notifications the system currently holds for the future.
   static Future<List<int>> pendingIds() async =>
       (await _plugin.pendingNotificationRequests()).map((e) => e.id).toList();
+
+  /// Ids of notifications the system has delivered and still shows.
+  static Future<List<int>> deliveredIds() async =>
+      (await _plugin.getActiveNotifications())
+          .map((e) => e.id)
+          .nonNulls
+          .toList();
 
   static Future<void> _cancelOccurrences(int id) async {
     final base = _base(id);

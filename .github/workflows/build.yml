@@ -67,13 +67,16 @@ jobs:
         with:
           channel: stable
           cache: true
-      - run: flutter test integration_test -d windows
       - run: flutter build windows --release
+      # First, while Windows has never seen the app.
+      - shell: powershell
+        run: ./tool/check_windows_delivery.ps1
       - run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath remind-windows.zip
       - uses: actions/upload-artifact@v4
         with:
           name: remind-windows
           path: remind-windows.zip
+      - run: flutter test integration_test -d windows
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
