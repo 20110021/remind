@@ -45,6 +45,20 @@ jobs:
         with:
           channel: stable
           cache: true
+      - name: Set up signing
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          [ -n "$KEYSTORE" ] || exit 0
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+          cat > android/key.properties <<EOF
+          storeFile=$RUNNER_TEMP/release.jks
+          storePassword=$PASSWORD
+          keyAlias=remind
+          keyPassword=$PASSWORD
+          EOF
       # Everyday builds only check that the app compiles for phones;
       # releases ship every ABI.
       - if: env.RELEASE != 'true'
@@ -52,6 +66,12 @@ jobs:
       - if: env.RELEASE == 'true'
         run: flutter build apk --release
       - run: mv build/app/outputs/flutter-apk/app-release.apk remind-android.apk
+      # Android refuses updates signed with a different key.
+      - name: Check the signature
+        if: github.repository == '20110021/remind' && github.event_name != 'pull_request'
+        run: |
+          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          "$signer" verify --print-certs remind-android.apk | tee /dev/stderr | grep -q 3eb54f32a78175ddadd749f2bac3d46034e1cba614978154eddf3ddb2b7d5ccb
       - uses: actions/upload-artifact@v4
         with:
           name: remind-android
