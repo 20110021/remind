@@ -5,6 +5,7 @@
 #include <winrt/Windows.UI.Notifications.h>
 
 using winrt::Windows::Data::Xml::Dom::XmlDocument;
+using winrt::Windows::UI::Notifications::NotificationSetting;
 using winrt::Windows::UI::Notifications::ToastNotification;
 using winrt::Windows::UI::Notifications::ToastNotificationManager;
 
@@ -32,6 +33,15 @@ bool ShowIntroToastIfNeeded(const std::wstring& app_id) {
   toast.Group(kGroup);
   notifier.Show(toast);
   return true;
+}
+
+bool ToastsEnabled(const std::wstring& app_id) {
+  try {
+    return ToastNotificationManager::CreateToastNotifier(app_id).Setting() ==
+           NotificationSetting::Enabled;
+  } catch (const winrt::hresult_error&) {
+    return false;
+  }
 }
 
 void ClearIntroToast(const std::wstring& app_id) {

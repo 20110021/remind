@@ -23,6 +23,7 @@ class Reminder {
     this.repeat = Repeat.none,
     this.done = false,
     this.skipUntil,
+    this.snoozedUntil,
   });
 
   final int id;
@@ -37,6 +38,9 @@ class Reminder {
   /// Repeating only: occurrences before this are skipped.
   DateTime? skipUntil;
 
+  /// Rings once more at this time.
+  DateTime? snoozedUntil;
+
   /// The next time this reminder fires at or after [from].
   DateTime nextAfter(DateTime from) {
     if (repeat == Repeat.none) return at;
@@ -49,6 +53,23 @@ class Reminder {
       t = occurrence(i);
     }
     return t;
+  }
+
+  /// The next time this rings strictly after [from], or null if it won't.
+  DateTime? nextDue(DateTime from) {
+    if (done) return null;
+    final t = nextAfter(from.add(const Duration(microseconds: 1)));
+    final s = snoozedUntil;
+    if (s != null && s.isAfter(from) && !(t.isAfter(from) && t.isBefore(s))) {
+      return s;
+    }
+    return t.isAfter(from) ? t : null;
+  }
+
+  /// Whether this rings after [from] and no later than [to].
+  bool isDue(DateTime from, DateTime to) {
+    final t = nextDue(from);
+    return t != null && !t.isAfter(to);
   }
 
   /// The i-th occurrence counted from the anchor (0 = anchor itself).
@@ -75,6 +96,8 @@ class Reminder {
         'repeat': repeat.name,
         'done': done,
         if (skipUntil != null) 'skipUntil': skipUntil!.toIso8601String(),
+        if (snoozedUntil != null)
+          'snoozedUntil': snoozedUntil!.toIso8601String(),
       };
 
   factory Reminder.fromJson(Map<String, dynamic> j) => Reminder(
@@ -86,5 +109,8 @@ class Reminder {
         skipUntil: j['skipUntil'] == null
             ? null
             : DateTime.parse(j['skipUntil'] as String),
+        snoozedUntil: j['snoozedUntil'] == null
+            ? null
+            : DateTime.parse(j['snoozedUntil'] as String),
       );
 }

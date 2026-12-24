@@ -91,6 +91,14 @@ jobs:
       # First, while Windows has never seen the app.
       - shell: powershell
         run: ./tool/check_windows_delivery.ps1
+      - shell: powershell
+        run: ./tool/check_windows_alert.ps1
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-screens
+          path: screens/*.png
+          if-no-files-found: ignore
       - run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath remind-windows.zip
       - uses: actions/upload-artifact@v4
         with:

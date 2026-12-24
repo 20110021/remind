@@ -2,7 +2,10 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#include <string>
+
 #include "flutter_window.h"
+#include "startup.h"
 #include "utils.h"
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
@@ -12,6 +15,17 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
     CreateAndAttachConsole();
   }
+
+  // Debug builds may run next to an installed copy.
+#ifdef NDEBUG
+  ::CreateMutex(nullptr, FALSE, L"Remind.Running");
+  if (::GetLastError() == ERROR_ALREADY_EXISTS) {
+    ::AllowSetForegroundWindow(ASFW_ANY);
+    ::PostMessage(HWND_BROADCAST, ShowRunningInstanceMessage(), 0, 0);
+    return EXIT_SUCCESS;
+  }
+  InitStartup();
+#endif
 
   // Initialize COM, so that it is available for use in the library and/or
   // plugins.
@@ -24,7 +38,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
-  FlutterWindow window(project);
+  const bool hidden =
+      std::wstring(command_line).find(kHiddenArgument) != std::wstring::npos;
+  FlutterWindow window(project, hidden);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(480, 760);
   if (!window.Create(L"\u63d0\u9192", origin, size)) {

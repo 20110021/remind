@@ -8,13 +8,20 @@
 
 #include <memory>
 
+#include "alert_window.h"
+#include "tray_icon.h"
 #include "win32_window.h"
 
-// A window that does nothing but host a Flutter view.
+// Broadcast by a second instance to bring up the first one.
+UINT ShowRunningInstanceMessage();
+
+// The main window. Closing it leaves the app in the tray, so that it can keep
+// ringing.
 class FlutterWindow : public Win32Window {
  public:
   // Creates a new FlutterWindow hosting a Flutter view running |project|.
-  explicit FlutterWindow(const flutter::DartProject& project);
+  // With |hidden| it starts in the tray.
+  FlutterWindow(const flutter::DartProject& project, bool hidden);
   virtual ~FlutterWindow();
 
  protected:
@@ -25,6 +32,19 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  void BringUp();
+  void Exit();
+  void OnTrayMessage(UINT mouse_message);
+  void OpenAlert(
+      const std::string& title,
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+
+  const bool hidden_;
+  TrayIcon tray_;
+
+  // The reminder being shown, if any. Dart shows one at a time.
+  std::unique_ptr<AlertWindow> alert_;
+
   // The project to run.
   flutter::DartProject project_;
 

@@ -82,4 +82,37 @@ void main() {
     expect(nextAt(late, 23, 30), DateTime(2026, 12, 22, 23, 30));
     expect(nextAt(DateTime(2026, 12, 31, 22), 9, 0), DateTime(2027, 1, 1, 9));
   });
+
+  test('a one-off is due once, at its time', () {
+    final at = DateTime(2026, 1, 1, 9);
+    final r = Reminder(id: 1, title: 'a', at: at);
+    final before = at.subtract(const Duration(seconds: 5));
+    expect(r.isDue(before, at), isTrue);
+    expect(r.isDue(at, at.add(const Duration(days: 1))), isFalse);
+    r.done = true;
+    expect(r.nextDue(before), isNull);
+  });
+
+  test('a repeating reminder is due at every occurrence not skipped', () {
+    final r = Reminder(
+        id: 1, title: 'a', at: DateTime(2026, 1, 1, 9), repeat: Repeat.daily);
+    final now = DateTime(2026, 3, 10, 9);
+    expect(r.nextDue(now), DateTime(2026, 3, 11, 9));
+    toggleFromList(r, now.add(const Duration(minutes: 1)));
+    expect(r.nextDue(now), DateTime(2026, 3, 12, 9));
+  });
+
+  test('a snooze rings again, before or after the next occurrence', () {
+    final at = DateTime(2026, 1, 1, 9);
+    final once = Reminder(id: 1, title: 'a', at: at)
+      ..snoozedUntil = DateTime(2026, 1, 1, 9, 10);
+    expect(once.nextDue(at), DateTime(2026, 1, 1, 9, 10));
+    expect(once.nextDue(DateTime(2026, 1, 1, 9, 10)), isNull);
+
+    final daily = Reminder(id: 1, title: 'a', at: at, repeat: Repeat.daily)
+      ..snoozedUntil = DateTime(2026, 1, 2, 9, 5);
+    expect(daily.nextDue(at), DateTime(2026, 1, 2, 9));
+    expect(daily.nextDue(DateTime(2026, 1, 2, 9)), DateTime(2026, 1, 2, 9, 5));
+    expect(Reminder.fromJson(daily.toJson()).toJson(), daily.toJson());
+  });
 }

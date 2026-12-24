@@ -20,7 +20,8 @@ void main() {
     await Notifier.schedule(r);
     expect(await Notifier.pendingIds(), contains(900 * 64));
 
-    await Notifier.snooze(r, const Duration(minutes: 10));
+    await Notifier.snooze(
+        r, DateTime.now().add(const Duration(minutes: 10)));
     expect(await Notifier.pendingIds(), contains(900 * 64 + 63));
 
     await Notifier.cancel(r.id);

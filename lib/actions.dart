@@ -10,24 +10,28 @@ class Actions {
     final i = items.indexWhere((e) => e.id == id);
     if (i < 0) return;
     final r = items[i];
-    await Notifier.cancelSnooze(id);
+    r.snoozedUntil = null;
     // A repeating reminder keeps its series; only one-off ones get done.
-    if (r.repeat != Repeat.none) return;
-    r.done = true;
+    if (r.repeat == Repeat.none) r.done = true;
     await Store.save(items);
+    await Notifier.cancelSnooze(id);
   }
 
   static Future<void> snooze(int id) async {
     final items = await Store.load();
     final i = items.indexWhere((e) => e.id == id);
     if (i < 0) return;
-    await Notifier.snooze(items[i], const Duration(minutes: 10));
+    final until = DateTime.now().add(const Duration(minutes: 10));
+    items[i].snoozedUntil = until;
+    await Store.save(items);
+    await Notifier.snooze(items[i], until);
   }
 }
 
 /// List circle tapped. One-off: toggle done. Repeating: skip the upcoming
 /// occurrence.
 void toggleFromList(Reminder r, DateTime now) {
+  r.snoozedUntil = null;
   if (r.repeat == Repeat.none) {
     r.done = !r.done;
     return;

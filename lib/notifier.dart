@@ -42,6 +42,12 @@ class Notifier {
   /// registering the app for toasts failed).
   static bool initialized = false;
 
+  /// Without toasts the app still works: it rings by itself while it runs.
+  static bool get _usable => !Platform.isWindows || initialized;
+
+  /// Called after the schedule of any reminder changed.
+  static void Function()? onScheduleChanged;
+
   /// Bumped when a notification action changed stored data while the UI runs.
   static final changes = ValueNotifier<int>(0);
 
@@ -63,22 +69,31 @@ class Notifier {
         guid: 'b8a4f0e2-6d1c-4c4b-9a7e-3f2d1c0b5a91',
       ),
     );
-    initialized = await _plugin.initialize(
-      settings: settings,
-      onDidReceiveNotificationResponse: (r) async {
-        await handle(r);
-        changes.value++;
-      },
-      onDidReceiveBackgroundNotificationResponse: onBackgroundResponse,
-    ) ??
-        false;
+    try {
+      initialized = await _plugin.initialize(
+        settings: settings,
+        onDidReceiveNotificationResponse: (r) async {
+          await handle(r);
+          changes.value++;
+        },
+        onDidReceiveBackgroundNotificationResponse: onBackgroundResponse,
+      ).timeout(const Duration(seconds: 10)) ??
+          false;
+    } catch (e) {
+      if (!Platform.isWindows) rethrow;
+      debugPrint('initialize: $e');
+    }
     _ready = true;
     if (background) return;
 
     if (Platform.isWindows && initialized) await _introduceToWindows();
 
-    // v0.1.0 used a default-importance channel that some systems keep silent.
-    await _android?.deleteNotificationChannel(channelId: 'reminders');
+    if (!_usable) return;
+
+    // Channels can't be changed once created; earlier versions used these.
+    for (final old in ['reminders', 'alerts']) {
+      await _android?.deleteNotificationChannel(channelId: old);
+    }
 
     final launch = await _plugin.getNotificationAppLaunchDetails();
     final r = launch?.notificationResponse;
@@ -129,11 +144,13 @@ class Notifier {
 
   static NotificationDetails get _details => NotificationDetails(
         android: const AndroidNotificationDetails(
-          'alerts',
+          'alarms',
           '提醒',
           importance: Importance.max,
           priority: Priority.max,
-          category: AndroidNotificationCategory.reminder,
+          category: AndroidNotificationCategory.alarm,
+          // Rings at alarm volume, even when notifications are muted.
+          audioAttributesUsage: AudioAttributesUsage.alarm,
           visibility: NotificationVisibility.public,
           ticker: '提醒',
           actions: [
@@ -163,6 +180,7 @@ class Notifier {
 
   static Future<void> _at(int nid, Reminder r, DateTime when,
       {DateTimeComponents? match}) async {
+    if (!_usable) return;
     await _plugin.zonedSchedule(
       id: nid,
       title: r.title,
@@ -177,9 +195,31 @@ class Notifier {
 
   /// Cancel and re-queue everything for one reminder.
   static Future<void> schedule(Reminder r) async {
+    await _queue(r, DateTime.now());
+    onScheduleChanged?.call();
+  }
+
+  /// Takes back what the system would show for [r] up to [until].
+  static Future<void> withdraw(Reminder r, DateTime until) async {
+    await _queue(r, until.add(const Duration(microseconds: 1)));
+    final s = r.snoozedUntil;
+    if (s != null && !s.isAfter(until)) await _cancel(_base(r.id) + _snoozeSlot);
+  }
+
+  static Future<void> showNow(Reminder r) async {
+    if (!_usable) return;
+    await _plugin.show(
+      id: _base(r.id),
+      title: r.title,
+      body: null,
+      notificationDetails: _details,
+      payload: '${r.id}',
+    );
+  }
+
+  static Future<void> _queue(Reminder r, DateTime now) async {
     await _cancelOccurrences(r.id);
     if (r.done) return;
-    final now = DateTime.now();
     final base = _base(r.id);
 
     if (r.repeat == Repeat.none) {
@@ -205,13 +245,17 @@ class Notifier {
     }
   }
 
-  static Future<void> snooze(Reminder r, Duration d) async {
-    await _plugin.cancel(id: _base(r.id) + _snoozeSlot);
-    await _at(_base(r.id) + _snoozeSlot, r, DateTime.now().add(d));
+  static Future<void> snooze(Reminder r, DateTime until) async {
+    await _cancel(_base(r.id) + _snoozeSlot);
+    await _at(_base(r.id) + _snoozeSlot, r, until);
+    onScheduleChanged?.call();
   }
 
-  static Future<void> cancelSnooze(int id) =>
-      _plugin.cancel(id: _base(id) + _snoozeSlot);
+  static Future<void> cancelSnooze(int id) => _cancel(_base(id) + _snoozeSlot);
+
+  static Future<void> _cancel(int nid) async {
+    if (_usable) await _plugin.cancel(id: nid);
+  }
 
   static Future<void> cancel(int id) async {
     await _cancelOccurrences(id);
@@ -233,7 +277,7 @@ class Notifier {
     final base = _base(id);
     final n = Platform.isWindows ? _windowsAhead : 1;
     for (var k = 0; k < n; k++) {
-      await _plugin.cancel(id: base + k);
+      await _cancel(base + k);
     }
   }
 

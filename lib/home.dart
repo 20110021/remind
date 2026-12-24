@@ -71,6 +71,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ..at = d.at
       ..repeat = d.repeat
       ..skipUntil = null
+      ..snoozedUntil = null
       ..done = false;
     await _persist();
     await Notifier.cancelSnooze(r.id);

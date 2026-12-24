@@ -1,4 +1,4 @@
-# Starts the release build with a reminder due shortly, closes the app, and
+# Starts the release build with a reminder due shortly, ends the app, and
 # checks that Windows still delivers it. Overwrites local reminders: CI only.
 if (-not $env:CI) { throw 'Run this in CI only' }
 $ErrorActionPreference = 'Stop'
@@ -15,10 +15,11 @@ if ($json[0] -ne '[') { $json = "[$json]" }
 
 $app = Start-Process -PassThru build\windows\x64\runner\Release\remind.exe
 Start-Sleep 12
-[void]$app.CloseMainWindow()
-if (-not $app.WaitForExit(5000)) { throw 'the app did not close' }
+# Closing the window would only hide it.
+Stop-Process -Id $app.Id -Force
+$app.WaitForExit()
 Start-Sleep ([math]::Ceiling(($at - (Get-Date)).TotalSeconds) + 4)
 
 $tags = @($manager::History.GetHistory($id) | Where-Object { $_ } | ForEach-Object { $_.Tag })
-"delivered while closed: $($tags -join ', ')"
+"delivered while not running: $($tags -join ', ')"
 if ("$tags" -ne "$(7 * 64)") { throw "expected only $(7 * 64)" }

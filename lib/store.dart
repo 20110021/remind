@@ -13,7 +13,23 @@ class Store {
     return File('${dir.path}/reminders.json');
   }
 
-  static Future<List<Reminder>> load() async {
+  /// Windows can't replace a file that is being read, so calls take turns.
+  static Future<void> _last = Future.value();
+
+  static Future<T> _inTurn<T>(Future<T> Function() run) {
+    final result = _last.then((_) => run());
+    _last = result.then<void>((_) {}, onError: (_) {});
+    return result;
+  }
+
+  static Future<List<Reminder>> load() => _inTurn(_load);
+
+  static Future<void> save(List<Reminder> items) {
+    final json = jsonEncode(items.map((e) => e.toJson()).toList());
+    return _inTurn(() => _save(json));
+  }
+
+  static Future<List<Reminder>> _load() async {
     final f = await _file();
     if (!await f.exists()) return [];
     try {
@@ -26,11 +42,11 @@ class Store {
     }
   }
 
-  static Future<void> save(List<Reminder> items) async {
+  static Future<void> _save(String json) async {
     final f = await _file();
     await f.parent.create(recursive: true);
     final tmp = File('${f.path}.tmp');
-    await tmp.writeAsString(jsonEncode(items.map((e) => e.toJson()).toList()));
+    await tmp.writeAsString(json);
     await tmp.rename(f.path);
   }
 
