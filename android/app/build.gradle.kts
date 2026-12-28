@@ -49,6 +49,12 @@ android {
         }
     }
 
+    // Libraries bring every ABI. Left in, they would let a phone install a build
+    // that has no Flutter engine for it.
+    if (findProperty("target-platform") == "android-arm64") {
+        packaging.jniLibs.excludes += setOf("lib/armeabi-v7a/**", "lib/x86/**", "lib/x86_64/**")
+    }
+
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName(if (signingFile.exists()) "release" else "debug")

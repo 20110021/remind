@@ -68,7 +68,9 @@ jobs:
           flutter build apk --release
           mv build/app/outputs/flutter-apk/app-release.apk remind-android.apk
           flutter build apk --release --target-platform android-arm64
-      - run: mv build/app/outputs/flutter-apk/app-release.apk remind-android-arm64.apk
+      - run: |
+          mv build/app/outputs/flutter-apk/app-release.apk remind-android-arm64.apk
+          ! unzip -l remind-android-arm64.apk | grep -E 'lib/(armeabi|x86)'
       # Android refuses updates signed with a different key.
       - name: Check the signature
         if: github.repository == '20110021/remind' && github.event_name != 'pull_request'
