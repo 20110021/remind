@@ -35,7 +35,7 @@ class Reminder {
   Repeat repeat;
   bool done;
 
-  /// Repeating only: occurrences before this are skipped.
+  /// What was due before this has been skipped or answered.
   DateTime? skipUntil;
 
   /// Rings once more at this time.
@@ -58,12 +58,20 @@ class Reminder {
   /// The next time this rings strictly after [from], or null if it won't.
   DateTime? nextDue(DateTime from) {
     if (done) return null;
-    final t = nextAfter(from.add(const Duration(microseconds: 1)));
+    final skip = skipUntil;
+    final after = skip != null && skip.isAfter(from) ? skip : from;
+    final t = nextAfter(after.add(const Duration(microseconds: 1)));
     final s = snoozedUntil;
-    if (s != null && s.isAfter(from) && !(t.isAfter(from) && t.isBefore(s))) {
+    if (s != null && s.isAfter(from) && !(t.isAfter(after) && t.isBefore(s))) {
       return s;
     }
-    return t.isAfter(from) ? t : null;
+    return t.isAfter(after) ? t : null;
+  }
+
+  /// What was due until [now] needs no more ringing.
+  void answer(DateTime now) {
+    final s = skipUntil;
+    if (s == null || s.isBefore(now)) skipUntil = now;
   }
 
   /// Whether this rings after [from] and no later than [to].
@@ -88,6 +96,8 @@ class Reminder {
         return DateTime(m.year, m.month, d, at.hour, at.minute);
     }
   }
+
+  Reminder withId(int id) => Reminder.fromJson({...toJson(), 'id': id});
 
   Map<String, dynamic> toJson() => {
         'id': id,

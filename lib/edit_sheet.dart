@@ -5,10 +5,14 @@ import 'reminder.dart';
 import 'theme.dart';
 
 class Draft {
-  Draft(this.title, this.at, this.repeat);
+  Draft(this.title, this.at, this.repeat, {this.skipUntil, this.moved = true});
   final String title;
   final DateTime at;
   final Repeat repeat;
+  final DateTime? skipUntil;
+
+  /// False if only the title was edited.
+  final bool moved;
 }
 
 Future<Draft?> showEditSheet(BuildContext context, {Reminder? initial}) {
@@ -33,6 +37,7 @@ class _EditSheet extends StatefulWidget {
 class _EditSheetState extends State<_EditSheet> {
   late final TextEditingController _title;
   late DateTime _at;
+  late final DateTime _shownAt;
   late Repeat _repeat;
   bool _dateTouched = false;
 
@@ -50,6 +55,7 @@ class _EditSheetState extends State<_EditSheet> {
       _at = DateTime(n.year, n.month, n.day, n.hour + 1);
       _repeat = Repeat.none;
     }
+    _shownAt = _at;
   }
 
   @override
@@ -62,15 +68,39 @@ class _EditSheetState extends State<_EditSheet> {
 
   void _save() {
     if (!_canSave) return;
-    Navigator.of(context).pop(Draft(_title.text.trim(), _at, _repeat));
+    final d = _draft();
+    if (d.moved && d.repeat == Repeat.none && !d.at.isAfter(DateTime.now())) {
+      // It would never ring.
+      _pickTime();
+      return;
+    }
+    Navigator.of(context).pop(d);
+  }
+
+  Draft _draft() {
+    final title = _title.text.trim();
+    final r = widget.initial;
+    if (r == null || _repeat != r.repeat) return Draft(title, _at, _repeat);
+    if (_at == _shownAt) return Draft(title, r.at, r.repeat, moved: false);
+    if (_repeat == Repeat.none || _dateTouched) {
+      return Draft(title, _at, _repeat);
+    }
+    // Only the time of day changed. Keep the date it repeats from: the one
+    // shown may be the 28th of a reminder for the 31st.
+    return Draft(
+      title,
+      DateTime(r.at.year, r.at.month, r.at.day, _at.hour, _at.minute),
+      _repeat,
+      skipUntil: DateTime(_at.year, _at.month, _at.day),
+    );
   }
 
   Future<void> _pickDate() async {
     final now = DateTime.now();
     final d = await showDatePicker(
       context: context,
-      initialDate: _at,
-      firstDate: DateTime(now.year - 1),
+      initialDate: _at.isBefore(now) ? now : _at,
+      firstDate: now,
       lastDate: DateTime(now.year + 10),
     );
     if (d == null) return;
@@ -90,10 +120,13 @@ class _EditSheetState extends State<_EditSheet> {
       ),
     );
     if (t == null) return;
+    final now = DateTime.now();
+    final at = DateTime(_at.year, _at.month, _at.day, t.hour, t.minute);
+    final past = _repeat == Repeat.none && !at.isAfter(now);
     setState(() {
-      _at = widget.initial == null && !_dateTouched
-          ? nextAt(DateTime.now(), t.hour, t.minute)
-          : DateTime(_at.year, _at.month, _at.day, t.hour, t.minute);
+      _at = past || (widget.initial == null && !_dateTouched)
+          ? nextAt(now, t.hour, t.minute)
+          : at;
     });
   }
 

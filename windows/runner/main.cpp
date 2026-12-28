@@ -2,11 +2,25 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#include <algorithm>
 #include <string>
 
 #include "flutter_window.h"
 #include "startup.h"
 #include "utils.h"
+
+namespace {
+// The primary screen without the taskbar, in logical pixels.
+Win32Window::Size WorkArea() {
+  RECT area{};
+  ::SystemParametersInfo(SPI_GETWORKAREA, 0, &area, 0);
+  const double scale = FlutterDesktopGetDpiForMonitor(::MonitorFromPoint(
+                           {0, 0}, MONITOR_DEFAULTTOPRIMARY)) /
+                       96.0;
+  return {static_cast<unsigned int>((area.right - area.left) / scale),
+          static_cast<unsigned int>((area.bottom - area.top) / scale)};
+}
+}  // namespace
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
@@ -42,7 +56,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       std::wstring(command_line).find(kHiddenArgument) != std::wstring::npos;
   FlutterWindow window(project, hidden);
   Win32Window::Point origin(10, 10);
-  Win32Window::Size size(480, 760);
+  const Win32Window::Size work = WorkArea();
+  Win32Window::Size size(std::min(480u, work.width - 20),
+                         std::min(760u, work.height - 20));
   if (!window.Create(L"\u63d0\u9192", origin, size)) {
     return EXIT_FAILURE;
   }

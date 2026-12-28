@@ -115,4 +115,28 @@ void main() {
     expect(daily.nextDue(DateTime(2026, 1, 2, 9)), DateTime(2026, 1, 2, 9, 5));
     expect(Reminder.fromJson(daily.toJson()).toJson(), daily.toJson());
   });
+
+  test('what was answered is not due again after a restart', () {
+    final at = DateTime(2026, 1, 1, 9);
+    final now = DateTime(2026, 3, 10, 9, 5);
+    final before = DateTime(2026, 3, 10, 8);
+    final daily = Reminder(id: 1, title: 'a', at: at, repeat: Repeat.daily);
+    expect(daily.isDue(before, now), isTrue);
+    daily.answer(now);
+    expect(daily.isDue(before, now), isFalse);
+    expect(daily.nextDue(before), DateTime(2026, 3, 11, 9));
+
+    final once = Reminder(id: 1, title: 'a', at: DateTime(2026, 3, 10, 9))
+      ..snoozedUntil = DateTime(2026, 3, 10, 9, 15)
+      ..answer(now);
+    expect(once.nextDue(before), DateTime(2026, 3, 10, 9, 15));
+  });
+
+  test('answering keeps a later occurrence skipped', () {
+    final r = Reminder(
+        id: 1, title: 'a', at: DateTime(2026, 1, 1, 9), repeat: Repeat.daily);
+    toggleFromList(r, DateTime(2026, 3, 10, 10));
+    r.answer(DateTime(2026, 3, 10, 10, 1));
+    expect(r.nextAfter(DateTime(2026, 3, 10, 10, 1)), DateTime(2026, 3, 12, 9));
+  });
 }

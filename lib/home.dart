@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart' hide Actions;
 
 import 'actions.dart';
@@ -18,6 +20,8 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   List<Reminder> _items = [];
   bool _showDone = false;
+  int _latest = 0;
+  Timer? _clock;
 
   @override
   void initState() {
@@ -25,10 +29,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     Notifier.changes.addListener(_reload);
     _reload();
+    _nextMinute();
   }
 
   @override
   void dispose() {
+    _clock?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     Notifier.changes.removeListener(_reload);
     super.dispose();
@@ -39,56 +45,85 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) _reload();
   }
 
-  Future<void> _reload() async {
-    final items = await Store.load();
-    if (mounted) setState(() => _items = items);
+  /// Keeps "今天" and what is overdue right while the list stays open.
+  void _nextMinute() {
+    final now = DateTime.now();
+    final next =
+        DateTime(now.year, now.month, now.day, now.hour, now.minute + 1);
+    _clock = Timer(next.difference(now), () {
+      setState(() {});
+      _nextMinute();
+    });
   }
 
-  Future<void> _persist() async {
-    await Store.save(_items);
-    if (mounted) setState(() {});
+  Future<void> _reload() => _show(Store.load());
+
+  /// Calls to [Store] finish in order, so only the latest has the last word.
+  Future<void> _show(Future<List<Reminder>> loading) async {
+    final n = ++_latest;
+    final items = await loading;
+    if (mounted && n == _latest) setState(() => _items = items);
+  }
+
+  /// Changes the stored reminder with [id]; returns null if it is gone.
+  Future<Reminder?> _change(int id, void Function(Reminder r) change) async {
+    Reminder? found;
+    await _show(Store.update((items) {
+      for (final r in items.where((e) => e.id == id)) {
+        change(r);
+        found = r;
+      }
+    }));
+    return found;
   }
 
   Future<void> _add() async {
     final d = await showEditSheet(context);
     if (d == null) return;
-    final r = Reminder(
-      id: Store.newId(_items),
-      title: d.title,
-      at: d.at,
-      repeat: d.repeat,
-    );
-    _items.add(r);
-    await _persist();
+    late Reminder r;
+    await _show(Store.update((items) {
+      r = Reminder(
+        id: Store.newId(items),
+        title: d.title,
+        at: d.at,
+        repeat: d.repeat,
+      );
+      items.add(r);
+    }));
     await Notifier.schedule(r);
   }
 
-  Future<void> _edit(Reminder r) async {
-    final d = await showEditSheet(context, initial: r);
+  Future<void> _edit(Reminder old) async {
+    final d = await showEditSheet(context, initial: old);
     if (d == null) return;
-    r
-      ..title = d.title
-      ..at = d.at
-      ..repeat = d.repeat
-      ..skipUntil = null
-      ..snoozedUntil = null
-      ..done = false;
-    await _persist();
-    await Notifier.cancelSnooze(r.id);
+    final r = await _change(old.id, (r) {
+      r.title = d.title;
+      if (!d.moved) return;
+      r
+        ..at = d.at
+        ..repeat = d.repeat
+        ..skipUntil = d.skipUntil
+        ..snoozedUntil = null
+        ..done = false;
+    });
+    if (r == null) return;
+    if (d.moved) await Notifier.cancelSnooze(r.id);
     await Notifier.schedule(r);
   }
 
-  Future<void> _toggle(Reminder r) async {
-    toggleFromList(r, DateTime.now());
-    await _persist();
+  Future<void> _toggle(Reminder old) async {
+    final r = await _change(old.id, (r) => toggleFromList(r, DateTime.now()));
+    if (r == null) return;
     await Notifier.cancelSnooze(r.id);
     await Notifier.schedule(r);
   }
 
   Future<void> _delete(Reminder r) async {
     final index = _items.indexOf(r);
-    _items.remove(r);
-    await _persist();
+    // A swiped row has to leave the list at once.
+    setState(() => _items = [..._items]..remove(r));
+    await _show(Store.update(
+        (items) => items.removeWhere((e) => e.id == r.id)));
     await Notifier.cancel(r.id);
     if (!mounted) return;
     final p = Palette.of(context);
@@ -105,9 +140,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           label: '撤销',
           textColor: p.text,
           onPressed: () async {
-            _items.insert(index.clamp(0, _items.length), r);
-            await _persist();
-            await Notifier.schedule(r);
+            var back = r;
+            await _show(Store.update((items) {
+              // A reminder added since may have taken the id.
+              if (items.any((e) => e.id == r.id)) {
+                back = r.withId(Store.newId(items));
+              }
+              items.insert(index.clamp(0, items.length), back);
+            }));
+            await Notifier.schedule(back);
           },
         ),
       ));

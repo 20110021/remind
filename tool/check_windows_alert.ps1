@@ -1,5 +1,6 @@
 # Starts the release build in the tray with a reminder due shortly and checks
 # that its own window rings, can be answered, and is not doubled by a toast.
+# Then checks that a reminder missed while it was not running rings at start.
 # Overwrites local reminders: CI only.
 if (-not $env:CI) { throw 'Run this in CI only' }
 $ErrorActionPreference = 'Stop'
@@ -46,14 +47,28 @@ function Expect($what, $ok) {
   "ok: $what"
 }
 function Width($w) { $r = New-Object Win+Rect; [void][Win]::GetWindowRect($w, [ref]$r); $r.R - $r.L }
+# The button at the lower right.
+function ClickDone($w) {
+  $r = New-Object Win+Rect
+  [void][Win]::GetWindowRect($w, [ref]$r)
+  $scale = ($r.R - $r.L) / 360
+  [void][Win]::SetCursorPos($r.R - 45 * $scale, $r.B - 35 * $scale)
+  Start-Sleep -Milliseconds 300
+  [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero)
+  [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
+  Start-Sleep 2
+}
 
 $file = "$env:APPDATA\io.github.remind\remind\reminders.json"
 $exe = 'build\windows\x64\runner\Release\remind.exe'
-$at = (Get-Date).AddSeconds(15)
 $title = -join [char[]](0x7ED9, 0x5988, 0x5988, 0x6253, 0x7535, 0x8BDD)
-$json = ConvertTo-Json -Compress @(@{ id = 8; title = $title; at = $at.ToString('yyyy-MM-ddTHH:mm:ss'); repeat = 'none'; done = $false })
-if ($json[0] -ne '[') { $json = "[$json]" }
-[IO.File]::WriteAllText($file, $json)
+function Store($id, $at, $repeat) {
+  $json = ConvertTo-Json -Compress @(@{ id = $id; title = $title; at = $at.ToString('yyyy-MM-ddTHH:mm:ss'); repeat = $repeat; done = $false })
+  if ($json[0] -ne '[') { $json = "[$json]" }
+  [IO.File]::WriteAllText($file, $json)
+}
+$at = (Get-Date).AddSeconds(15)
+Store 8 $at 'none'
 
 $app = Start-Process -PassThru $exe --hidden
 Start-Sleep 8
@@ -65,6 +80,10 @@ Expect 'the second instance leaves' ($second.WaitForExit(5000))
 Start-Sleep 1
 $main = [Win]::Visible($app.Id)
 Expect 'the main window is up' ($main.Count -eq 1)
+$r = New-Object Win+Rect
+[void][Win]::GetWindowRect($main[0], [ref]$r)
+$area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+Expect "it fits the screen: $($r.R)x$($r.B) in $($area.Right)x$($area.Bottom)" ($r.R -le $area.Right -and $r.B -le $area.Bottom)
 Screenshot 'main'
 [void][Win]::PostMessage($main[0], 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
 Start-Sleep 1
@@ -77,15 +96,7 @@ Screenshot 'alert'
 $tags = @($history.GetHistory('Remind.Remind') | Where-Object { $_ } | ForEach-Object { $_.Tag })
 Expect 'no toast doubles it' ("$(8 * 64)" -notin $tags)
 
-# The button at the lower right: done.
-$r = New-Object Win+Rect
-[void][Win]::GetWindowRect($alert[0], [ref]$r)
-$scale = ($r.R - $r.L) / 360
-[void][Win]::SetCursorPos($r.R - 45 * $scale, $r.B - 35 * $scale)
-Start-Sleep -Milliseconds 300
-[Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero)
-[Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
-Start-Sleep 2
+ClickDone $alert[0]
 Expect 'answering closes it' ([Win]::Visible($app.Id).Count -eq 0)
 Expect 'the reminder is done' ((Get-Content -Raw -Encoding UTF8 $file | ConvertFrom-Json)[0].done)
 Expect 'the app keeps running' (-not $app.HasExited)
@@ -93,3 +104,21 @@ $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').
 Expect "starts at sign-in: $run" ($run -like '*remind.exe" --hidden')
 Stop-Process -Id $app.Id -Force
 $app.WaitForExit()
+
+# Due while the app is not running, as if the computer had been off.
+Store 9 (Get-Date) 'daily'
+Start-Sleep 5
+foreach ($missed in $true, $false) {
+  $app = Start-Process -PassThru $exe --hidden
+  Start-Sleep 8
+  $alert = [Win]::Visible($app.Id)
+  if ($missed) {
+    Expect 'a missed reminder rings at start' ($alert.Count -eq 1)
+    Screenshot 'missed'
+    ClickDone $alert[0]
+  } else {
+    Expect 'an answered one does not ring again' ($alert.Count -eq 0)
+  }
+  Stop-Process -Id $app.Id -Force
+  $app.WaitForExit()
+}

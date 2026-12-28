@@ -10,7 +10,7 @@ import 'store.dart';
 
 /// Rings due reminders in the app's own window while it runs on Windows, where
 /// system toasts can fail silently. Toasts only cover the time it is not
-/// running.
+/// running, and what is still unanswered rings when it starts.
 class Ringer {
   static const _system = MethodChannel('remind/system');
 
@@ -22,6 +22,10 @@ class Ringer {
   static const _longestWait = Duration(seconds: 20);
 
   static DateTime _checked = DateTime.now();
+
+  /// Whether [_checked] should outlive the app. While nothing rings and nothing
+  /// changes, an older time serves as well.
+  static bool _remember = true;
   static Timer? _timer;
   static bool _checking = false;
   static bool _checkAgain = false;
@@ -29,10 +33,13 @@ class Ringer {
   static final _queue = <Reminder>[];
   static bool _showing = false;
 
-  static void start() {
-    _checked = DateTime.now();
-    Notifier.onScheduleChanged = _tick;
-    _tick();
+  static Future<void> start() async {
+    _checked = await Store.lastRung() ?? DateTime.now();
+    Notifier.onScheduleChanged = () {
+      _remember = true;
+      _tick();
+    };
+    unawaited(_tick());
   }
 
   static Future<void> _tick() async {
@@ -70,6 +77,10 @@ class Ringer {
           .invokeMethod<void>('chime')
           .catchError((Object e) => debugPrint('chime: $e')));
       unawaited(_showQueue());
+    }
+    if (due.isNotEmpty || _remember) {
+      _remember = false;
+      await Store.setLastRung(now);
     }
 
     final soon = now.add(_lead);

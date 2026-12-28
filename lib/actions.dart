@@ -6,25 +6,31 @@ import 'store.dart';
 class Actions {
   /// "完成" tapped on a notification that just fired.
   static Future<void> completeFired(int id) async {
-    final items = await Store.load();
-    final i = items.indexWhere((e) => e.id == id);
-    if (i < 0) return;
-    final r = items[i];
-    r.snoozedUntil = null;
-    // A repeating reminder keeps its series; only one-off ones get done.
-    if (r.repeat == Repeat.none) r.done = true;
-    await Store.save(items);
+    await _change(id, (r) {
+      r.snoozedUntil = null;
+      // A repeating reminder keeps its series; only one-off ones get done.
+      if (r.repeat == Repeat.none) r.done = true;
+    });
     await Notifier.cancelSnooze(id);
   }
 
   static Future<void> snooze(int id) async {
-    final items = await Store.load();
-    final i = items.indexWhere((e) => e.id == id);
-    if (i < 0) return;
     final until = DateTime.now().add(const Duration(minutes: 10));
-    items[i].snoozedUntil = until;
-    await Store.save(items);
-    await Notifier.snooze(items[i], until);
+    final r = await _change(id, (r) => r.snoozedUntil = until);
+    if (r != null) await Notifier.snooze(r, until);
+  }
+
+  static Future<Reminder?> _change(
+      int id, void Function(Reminder r) change) async {
+    Reminder? found;
+    await Store.update((items) {
+      for (final r in items.where((e) => e.id == id)) {
+        change(r);
+        r.answer(DateTime.now());
+        found = r;
+      }
+    });
+    return found;
   }
 }
 

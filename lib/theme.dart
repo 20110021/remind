@@ -94,7 +94,9 @@ ThemeData buildTheme(Brightness brightness) {
       backgroundColor: p.bg,
       elevation: 0,
       dialBackgroundColor: p.fill,
-      hourMinuteColor: p.fill,
+      hourMinuteColor: WidgetStateColor.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? p.faint : p.fill),
+      hourMinuteTextColor: p.text,
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(foregroundColor: p.text),

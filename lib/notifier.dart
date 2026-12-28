@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
@@ -11,26 +12,34 @@ import 'package:timezone/timezone.dart' as tz;
 
 import 'actions.dart';
 import 'reminder.dart';
+import 'store.dart';
+import 'turns.dart';
 
 const _actionDone = 'done';
 const _actionSnooze = 'snooze';
 
 /// Each reminder owns a block of notification ids:
-/// base + 0..[_windowsAhead - 1] for occurrences, base + 63 for a snooze.
+/// base + 0..[_ahead - 1] for occurrences, base + 63 for a snooze.
 const _block = 64;
 const _snoozeSlot = 63;
 
-/// Windows has no repeating schedule, so the next few occurrences are queued
-/// one by one and topped up whenever the app runs.
-const _windowsAhead = 24;
+/// Where no repeating schedule fits, the next few occurrences are queued one
+/// by one and topped up whenever the app runs.
+const _ahead = 24;
+
+/// Finds the isolate of the open app from the one handling notifications.
+const _uiPort = 'remind.ui';
 
 int _base(int id) => id * _block;
 
 @pragma('vm:entry-point')
 void onBackgroundResponse(NotificationResponse response) async {
+  // The open app makes the change itself: two isolates writing the same file
+  // could undo each other, and its list would be out of date.
+  if (await Notifier.handToApp(response)) return;
   DartPluginRegistrant.ensureInitialized();
   await Notifier.init(background: true);
-  await Notifier.handle(response);
+  await Notifier.handle(response.payload, response.actionId);
 }
 
 class Notifier {
@@ -73,7 +82,7 @@ class Notifier {
       initialized = await _plugin.initialize(
         settings: settings,
         onDidReceiveNotificationResponse: (r) async {
-          await handle(r);
+          await handle(r.payload, r.actionId);
           changes.value++;
         },
         onDidReceiveBackgroundNotificationResponse: onBackgroundResponse,
@@ -85,6 +94,7 @@ class Notifier {
     }
     _ready = true;
     if (background) return;
+    _listenForActions();
 
     if (Platform.isWindows && initialized) await _introduceToWindows();
 
@@ -98,7 +108,36 @@ class Notifier {
     final launch = await _plugin.getNotificationAppLaunchDetails();
     final r = launch?.notificationResponse;
     if (launch?.didNotificationLaunchApp == true && r != null) {
-      await handle(r);
+      await handle(r.payload, r.actionId);
+    }
+  }
+
+  static void _listenForActions() {
+    final port = ReceivePort()
+      ..listen((message) async {
+        final [reply as SendPort, payload as String?, action as String?] =
+            message as List;
+        await handle(payload, action);
+        changes.value++;
+        reply.send(true);
+      });
+    // A closed app may have left its port behind.
+    IsolateNameServer.removePortNameMapping(_uiPort);
+    IsolateNameServer.registerPortWithName(port.sendPort, _uiPort);
+  }
+
+  /// Returns false if no app is there to answer.
+  static Future<bool> handToApp(NotificationResponse r) async {
+    final app = IsolateNameServer.lookupPortByName(_uiPort);
+    if (app == null) return false;
+    final reply = ReceivePort();
+    app.send([reply.sendPort, r.payload, r.actionId]);
+    try {
+      return await reply.first.timeout(const Duration(seconds: 2)) as bool;
+    } on TimeoutException {
+      return false;
+    } finally {
+      reply.close();
     }
   }
 
@@ -131,14 +170,14 @@ class Notifier {
     }
   }
 
-  static Future<void> handle(NotificationResponse r) async {
-    final payload = int.tryParse(r.payload ?? '');
-    if (payload == null) return;
-    switch (r.actionId) {
+  static Future<void> handle(String? payload, String? action) async {
+    final id = int.tryParse(payload ?? '');
+    if (id == null) return;
+    switch (action) {
       case _actionDone:
-        await Actions.completeFired(payload);
+        await Actions.completeFired(id);
       case _actionSnooze:
-        await Actions.snooze(payload);
+        await Actions.snooze(id);
     }
   }
 
@@ -193,18 +232,24 @@ class Notifier {
     );
   }
 
+  /// Schedules are replaced one at a time, so the latest one stays.
+  static final _inTurn = Turns();
+
   /// Cancel and re-queue everything for one reminder.
   static Future<void> schedule(Reminder r) async {
-    await _queue(r, DateTime.now());
+    await _inTurn(() => _queue(r, DateTime.now()));
     onScheduleChanged?.call();
   }
 
   /// Takes back what the system would show for [r] up to [until].
-  static Future<void> withdraw(Reminder r, DateTime until) async {
-    await _queue(r, until.add(const Duration(microseconds: 1)));
-    final s = r.snoozedUntil;
-    if (s != null && !s.isAfter(until)) await _cancel(_base(r.id) + _snoozeSlot);
-  }
+  static Future<void> withdraw(Reminder r, DateTime until) =>
+      _inTurn(() async {
+        await _queue(r, until.add(const Duration(microseconds: 1)));
+        final s = r.snoozedUntil;
+        if (s != null && !s.isAfter(until)) {
+          await _cancel(_base(r.id) + _snoozeSlot);
+        }
+      });
 
   static Future<void> showNow(Reminder r) async {
     if (!_usable) return;
@@ -228,18 +273,29 @@ class Notifier {
     }
 
     final first = r.nextAfter(now);
-    if (!Platform.isWindows) {
+    // Months without this day would be left out.
+    final skipsMonths = r.repeat == Repeat.monthly && r.at.day > 28;
+    if (!Platform.isWindows && !skipsMonths) {
       await _at(base, r, first, match: switch (r.repeat) {
         Repeat.daily => DateTimeComponents.time,
         Repeat.weekly => DateTimeComponents.dayOfWeekAndTime,
         Repeat.monthly => DateTimeComponents.dayOfMonthAndTime,
         Repeat.none => null,
       });
+      // The plugin starts at the next match, even if that is before [first].
+      try {
+        await _system.invokeMethod<void>('startRepeatAt', {
+          'id': base,
+          'at': first.millisecondsSinceEpoch,
+        });
+      } catch (e) {
+        debugPrint('startRepeatAt: $e');
+      }
       return;
     }
 
     var t = first;
-    for (var k = 0; k < _windowsAhead; k++) {
+    for (var k = 0; k < _ahead; k++) {
       await _at(base + k, r, t);
       t = r.nextAfter(t.add(const Duration(minutes: 1)));
     }
@@ -257,10 +313,10 @@ class Notifier {
     if (_usable) await _plugin.cancel(id: nid);
   }
 
-  static Future<void> cancel(int id) async {
-    await _cancelOccurrences(id);
-    await cancelSnooze(id);
-  }
+  static Future<void> cancel(int id) => _inTurn(() async {
+        await _cancelOccurrences(id);
+        await cancelSnooze(id);
+      });
 
   /// Ids of notifications the system currently holds for the future.
   static Future<List<int>> pendingIds() async =>
@@ -275,17 +331,28 @@ class Notifier {
 
   static Future<void> _cancelOccurrences(int id) async {
     final base = _base(id);
-    final n = Platform.isWindows ? _windowsAhead : 1;
-    for (var k = 0; k < n; k++) {
-      await _cancel(base + k);
+    if (Platform.isWindows) {
+      for (var k = 0; k < _ahead; k++) {
+        await _cancel(base + k);
+      }
+      return;
+    }
+    // Usually there is only one, and each call takes a moment.
+    final held = {...await pendingIds(), ...await deliveredIds()};
+    await _cancel(base);
+    for (var k = 1; k < _ahead; k++) {
+      if (held.contains(base + k)) await _cancel(base + k);
     }
   }
 
   /// Re-queue all reminders, e.g. on launch, so Windows stays topped up and
   /// Android picks up any change in time zone.
-  static Future<void> rescheduleAll(List<Reminder> items) async {
-    for (final r in items) {
-      await schedule(r);
+  static Future<void> rescheduleAll() async {
+    for (final Reminder(:id) in await Store.load()) {
+      // Read again each time: it may have been changed in the meantime.
+      for (final r in await Store.load()) {
+        if (r.id == id) await schedule(r);
+      }
     }
   }
 }
