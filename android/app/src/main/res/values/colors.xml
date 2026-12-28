@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Palette.bg in lib/theme.dart -->
+    <color name="background">#FAF9F5</color>
+    <color name="icon_background">#FAF9F5</color>
+</resources>
