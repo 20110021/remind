@@ -10,9 +10,13 @@ import 'package:remind/store.dart';
 
 import 'fakes.dart';
 
-/// Lets real file access finish, which takes a frame for every step.
+/// Lets real file access finish, which takes a frame for every step. Whatever
+/// is left over would block the next test for good.
 Future<void> _settle(WidgetTester tester) async {
-  for (var i = 0; i < 40; i++) {
+  var idle = 0;
+  for (var i = 0; i < 40 || idle < 5; i++) {
+    if (i == 2000) fail('still busy');
+    idle = Store.busy || Notifier.busy ? 0 : idle + 1;
     await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 4)));
     await tester.pump(const Duration(milliseconds: 40));

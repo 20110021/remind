@@ -235,6 +235,9 @@ class Notifier {
   /// Schedules are replaced one at a time, so the latest one stays.
   static final _inTurn = Turns();
 
+  @visibleForTesting
+  static bool get busy => _inTurn.busy;
+
   /// Cancel and re-queue everything for one reminder.
   static Future<void> schedule(Reminder r) async {
     await _inTurn(() => _queue(r, DateTime.now()));

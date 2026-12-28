@@ -2,6 +2,8 @@
 class Turns {
   Future<void>? _last;
 
+  bool get busy => _last != null;
+
   Future<T> call<T>(Future<T> Function() run) {
     final before = _last;
     final result = before == null ? run() : before.then((_) => run());

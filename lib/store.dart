@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'reminder.dart';
@@ -17,6 +18,9 @@ class Store {
 
   /// Windows can't replace a file that is being read, so calls take turns.
   static final _inTurn = Turns();
+
+  @visibleForTesting
+  static bool get busy => _inTurn.busy;
 
   static Future<List<Reminder>> load() => _inTurn(_load);
 
