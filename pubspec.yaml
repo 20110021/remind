@@ -1,5 +1,5 @@
 name: remind
-description: "A new Flutter project."
+description: "A light reminder app for Android and Windows."
 publish_to: 'none'
 version: 0.1.5+6
 

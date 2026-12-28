@@ -1,3 +1,5 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:remind/format.dart';
@@ -140,5 +142,50 @@ void main() {
     await tester.pump(const Duration(minutes: 1));
     expect(tester.element(find.text('a')).widget, isNot(same(before)));
     await _settle(tester);
+  });
+
+  testWidgets('right click deletes and Ctrl+N adds', (tester) async {
+    await _open(tester, [Reminder(id: 1, title: 'a', at: _later)]);
+    await tester.tap(find.text('a'), buttons: kSecondaryButton);
+    await _settle(tester);
+    await tester.tap(find.text('删除'));
+    await _settle(tester);
+    expect(readStored(), isEmpty);
+    expect(find.text('撤销'), findsOneWidget);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await _settle(tester);
+    expect(find.text('保存'), findsOneWidget);
+  });
+
+  testWidgets('targets are large, labelled and readable', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _open(tester, [
+      Reminder(id: 1, title: 'a', at: _later),
+      Reminder(id: 2, title: 'b', at: _later, repeat: Repeat.daily),
+    ]);
+    expect(find.bySemanticsLabel('完成'), findsOneWidget);
+    expect(find.bySemanticsLabel('跳过这次'), findsOneWidget);
+    expect(find.bySemanticsLabel('新建'), findsOneWidget);
+    await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(textContrastGuideline));
+
+    // A tap beside the circle still ticks it.
+    await tester.tapAt(tester.getCenter(find.bySemanticsLabel('完成')) +
+        const Offset(-20, 20));
+    await _settle(tester);
+    expect((readStored().first as Map)['done'], isTrue);
+    semantics.dispose();
+  });
+
+  testWidgets('the add button stays beside the list', (tester) async {
+    await _open(tester, [Reminder(id: 1, title: 'a', at: _later)]);
+    tester.view.physicalSize = const Size(1600, 900);
+    await _settle(tester);
+    expect(tester.getCenter(find.byIcon(Icons.add_rounded)).dx,
+        inInclusiveRange(800, 1080));
   });
 }

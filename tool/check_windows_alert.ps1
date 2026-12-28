@@ -70,6 +70,8 @@ function Store($id, $at, $repeat) {
 $at = (Get-Date).AddSeconds(15)
 Store 8 $at 'none'
 
+$name = (Get-Item $exe).VersionInfo.FileDescription
+Expect "goes by its own name: $name" ($name -eq (-join [char[]](0x63D0, 0x9192)))
 $app = Start-Process -PassThru $exe --hidden
 Start-Sleep 8
 Expect 'starts without a window' ([Win]::Visible($app.Id).Count -eq 0)

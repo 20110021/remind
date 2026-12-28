@@ -64,18 +64,23 @@ jobs:
       - if: env.RELEASE != 'true'
         run: flutter build apk --release --target-platform android-arm64
       - if: env.RELEASE == 'true'
-        run: flutter build apk --release
-      - run: mv build/app/outputs/flutter-apk/app-release.apk remind-android.apk
+        run: |
+          flutter build apk --release
+          mv build/app/outputs/flutter-apk/app-release.apk remind-android.apk
+          flutter build apk --release --target-platform android-arm64
+      - run: mv build/app/outputs/flutter-apk/app-release.apk remind-android-arm64.apk
       # Android refuses updates signed with a different key.
       - name: Check the signature
         if: github.repository == '20110021/remind' && github.event_name != 'pull_request'
         run: |
           signer=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
-          "$signer" verify --print-certs remind-android.apk | tee /dev/stderr | grep -q 3eb54f32a78175ddadd749f2bac3d46034e1cba614978154eddf3ddb2b7d5ccb
+          for apk in remind-android*.apk; do
+            "$signer" verify --print-certs "$apk" | tee /dev/stderr | grep -q 3eb54f32a78175ddadd749f2bac3d46034e1cba614978154eddf3ddb2b7d5ccb
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: remind-android
-          path: remind-android.apk
+          path: remind-android*.apk
 
   # Windows builds are the slowest, so they run for releases and on demand.
   windows:
@@ -118,4 +123,5 @@ jobs:
         with:
           files: |
             remind-android.apk
+            remind-android-arm64.apk
             remind-windows.zip

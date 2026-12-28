@@ -73,7 +73,7 @@ class Notifier {
     const settings = InitializationSettings(
       android: AndroidInitializationSettings('@drawable/ic_notification'),
       windows: WindowsInitializationSettings(
-        appName: 'Remind',
+        appName: '提醒',
         appUserModelId: 'Remind.Remind',
         guid: 'b8a4f0e2-6d1c-4c4b-9a7e-3f2d1c0b5a91',
       ),

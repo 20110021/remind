@@ -25,7 +25,7 @@ bool ShowIntroToastIfNeeded(const std::wstring& app_id) {
 
   XmlDocument doc;
   doc.LoadXml(
-      L"<toast><visual><binding template=\"ToastGeneric\"><text>Remind</text>"
+      L"<toast><visual><binding template=\"ToastGeneric\"><text>\u63d0\u9192</text>"
       L"</binding></visual><audio silent=\"true\"/></toast>");
   ToastNotification toast(doc);
   toast.SuppressPopup(true);

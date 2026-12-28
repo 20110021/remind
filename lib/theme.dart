@@ -8,6 +8,7 @@ class Palette {
     required this.fill,
     required this.text,
     required this.muted,
+    required this.line,
     required this.faint,
   });
 
@@ -15,13 +16,17 @@ class Palette {
   final Color fill;
   final Color text;
   final Color muted;
+
+  /// Outlines that have to be seen, unlike [faint].
+  final Color line;
   final Color faint;
 
   static const light = Palette(
     bg: Color(0xFFFAF9F5),
     fill: Color(0xFFF0EEE6),
     text: Color(0xFF2B2A27),
-    muted: Color(0xFF8C8A84),
+    muted: Color(0xFF6E6C66),
+    line: Color(0xFF918E86),
     faint: Color(0xFFD9D6CC),
   );
 
@@ -30,6 +35,7 @@ class Palette {
     fill: Color(0xFF30302E),
     text: Color(0xFFECEAE3),
     muted: Color(0xFF9A978F),
+    line: Color(0xFF737168),
     faint: Color(0xFF4A4945),
   );
 
@@ -81,6 +87,11 @@ ThemeData buildTheme(Brightness brightness) {
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       showDragHandle: false,
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: p.fill,
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
     ),
     dialogTheme: DialogThemeData(backgroundColor: p.bg, elevation: 0),
     datePickerTheme: DatePickerThemeData(

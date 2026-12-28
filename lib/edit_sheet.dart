@@ -149,7 +149,7 @@ class _EditSheetState extends State<_EditSheet> {
             onSubmitted: (_) => _save(),
             decoration: InputDecoration(
               hintText: '标题',
-              hintStyle: TextStyle(color: p.faint),
+              hintStyle: TextStyle(color: p.muted),
               border: InputBorder.none,
               isCollapsed: true,
             ),

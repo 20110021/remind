@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide Actions;
 
 import 'actions.dart';
@@ -9,6 +10,8 @@ import 'notifier.dart';
 import 'reminder.dart';
 import 'store.dart';
 import 'theme.dart';
+
+const _maxWidth = 560.0;
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -118,6 +121,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     await Notifier.schedule(r);
   }
 
+  Future<void> _menu(Reminder r, Offset at) async {
+    final all = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final delete = await showMenu<bool>(
+      context: context,
+      position: RelativeRect.fromRect(at & Size.zero, Offset.zero & all.size),
+      items: const [PopupMenuItem(value: true, child: Text('删除'))],
+    );
+    if (delete == true) await _delete(r);
+  }
+
   Future<void> _delete(Reminder r) async {
     final index = _items.indexOf(r);
     // A swiped row has to leave the list at once.
@@ -163,11 +176,24 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final done = _items.where((e) => e.done).toList()
       ..sort((a, b) => b.at.compareTo(a.at));
 
+    // Beside the list, however wide the window is.
+    final margin = (MediaQuery.sizeOf(context).width - _maxWidth) / 2;
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyN, control: true): _add,
+      },
+      child: Focus(autofocus: true, child: _page(p, now, active, done, margin)),
+    );
+  }
+
+  Widget _page(Palette p, DateTime now, List<Reminder> active,
+      List<Reminder> done, double margin) {
     return Scaffold(
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
+            constraints: const BoxConstraints(maxWidth: _maxWidth),
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 48, 16, 120),
               children: [
@@ -194,7 +220,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ),
       ),
       floatingActionButton: Padding(
-        padding: const EdgeInsets.all(8),
+        padding: EdgeInsets.fromLTRB(8, 8, 8 + (margin > 0 ? margin : 0), 8),
         child: SizedBox(
           width: 56,
           height: 56,
@@ -204,7 +230,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             child: InkWell(
               customBorder: const CircleBorder(),
               onTap: _add,
-              child: Icon(Icons.add_rounded, color: p.text, size: 26),
+              child: Icon(
+                Icons.add_rounded,
+                color: p.text,
+                size: 26,
+                semanticLabel: '新建',
+              ),
             ),
           ),
         ),
@@ -229,33 +260,41 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: () => _edit(r),
+        onSecondaryTapUp: (d) => _menu(r, d.globalPosition),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+          padding: const EdgeInsets.fromLTRB(2, 12, 12, 12),
           child: Row(
             children: [
-              _Check(done: r.done, onTap: () => _toggle(r)),
-              const SizedBox(width: 16),
+              _Check(
+                done: r.done,
+                label: r.repeat == Repeat.none ? '完成' : '跳过这次',
+                onTap: () => _toggle(r),
+              ),
+              const SizedBox(width: 6),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      r.title,
-                      style: TextStyle(
-                        fontSize: 16,
-                        height: 1.35,
-                        color: r.done ? p.muted : p.text,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        r.title,
+                        style: TextStyle(
+                          fontSize: 16,
+                          height: 1.35,
+                          color: r.done ? p.muted : p.text,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      formatWhen(r, now: now),
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: overdue ? p.text : p.muted,
+                      const SizedBox(height: 4),
+                      Text(
+                        formatWhen(r, now: now),
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: overdue ? p.text : p.muted,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -267,30 +306,41 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 }
 
 class _Check extends StatelessWidget {
-  const _Check({required this.done, required this.onTap});
+  const _Check({required this.done, required this.label, required this.onTap});
   final bool done;
+
+  /// For screen readers.
+  final String label;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Padding(
-        padding: const EdgeInsets.all(4),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          width: 20,
-          height: 20,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: done ? p.faint : Colors.transparent,
-            border: Border.all(color: p.faint, width: 1.5),
+    return Semantics(
+      container: true,
+      button: true,
+      checked: done,
+      label: label,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: SizedBox.square(
+          dimension: 48,
+          child: Center(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              width: 20,
+              height: 20,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: done ? p.line : Colors.transparent,
+                border: Border.all(color: p.line, width: 1.5),
+              ),
+              child: done
+                  ? Icon(Icons.check_rounded, size: 14, color: p.bg)
+                  : null,
+            ),
           ),
-          child: done
-              ? Icon(Icons.check_rounded, size: 14, color: p.bg)
-              : null,
         ),
       ),
     );

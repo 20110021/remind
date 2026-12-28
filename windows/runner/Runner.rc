@@ -90,11 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "io.github.remind" "\0"
-            VALUE "FileDescription", "remind" "\0"
+            VALUE "FileDescription", "提醒" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "remind" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 io.github.remind. All rights reserved." "\0"
             VALUE "OriginalFilename", "remind.exe" "\0"
+            // CompanyName and ProductName name the folder with the reminders.
             VALUE "ProductName", "remind" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
